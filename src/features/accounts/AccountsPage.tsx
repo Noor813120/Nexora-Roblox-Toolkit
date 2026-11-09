@@ -9,7 +9,7 @@ export function AccountsPage() {
       icon={Users}
       emptyTitle="No accounts yet"
       emptyDescription="Profiles with labels, categories and launch settings will live here. Signing in always happens on Roblox's own page, and passwords are never stored."
-      phase="Planned for Phase 3"
+      phase="Planned for Phase 4"
     />
   );
 }
