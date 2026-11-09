@@ -599,7 +599,7 @@ mod tests {
         assert!(st.available && st.error.is_none() && st.recovered_file.is_none());
         assert_eq!(
             (st.schema_version, st.journal_mode.as_deref()),
-            (Some(1), Some("wal"))
+            (Some(2), Some("wal"))
         );
         assert!(st.size_bytes.unwrap() > 0);
     }

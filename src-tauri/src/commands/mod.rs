@@ -7,6 +7,8 @@
 pub mod database;
 pub mod launcher;
 pub mod roblox;
+pub mod roblox_launch;
+pub mod roblox_sessions;
 
 use serde::Serialize;
 use ts_rs::TS;

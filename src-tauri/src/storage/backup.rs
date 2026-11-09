@@ -312,6 +312,28 @@ mod tests {
     use std::sync::Arc;
 
     const NOW: i64 = 1_700_000_000_000;
+    fn fresh_v1() -> (TempDir, Database) {
+        let dir = TempDir::new();
+        let (db, _) = Database::open_with(&dir.path().join(DB_FILE_NAME), &[MIGRATIONS[0]], NOW)
+            .expect("open version-1 database");
+
+        (dir, db)
+    }
+
+    fn good_v1_backup(db: &Database, dir: &TempDir) -> PathBuf {
+        let path = dir.path().join("version-1-backup.db");
+        db.backup_to_with(&path, false, &[MIGRATIONS[0]])
+            .expect("create version-1 backup");
+        path
+    }
+
+    fn v3() -> Migration {
+        Migration {
+            version: 3,
+            name: "future schema",
+            sql: "CREATE TABLE future_schema_test (id INTEGER PRIMARY KEY);",
+        }
+    }
 
     /// Puts one of everything into the database.
     fn fill(db: &Database, tag: &str) {
@@ -388,7 +410,7 @@ mod tests {
         let out = TempDir::new();
         let dest = out.path().join("backup.db");
         let info = db.backup_to(&dest, false).unwrap();
-        assert_eq!(info.schema_version, 1);
+        assert_eq!(info.schema_version, 2);
         assert!(info.size_bytes > 0);
         assert_eq!(
             files_in(out.path()),
@@ -528,7 +550,7 @@ mod tests {
         fill(&db, "x");
         let d = TempDir::new();
         let info = validate_file(&good_backup(&db, &d), MIGRATIONS).unwrap();
-        assert_eq!(info.schema_version, 1);
+        assert_eq!(info.schema_version, 2);
     }
 
     #[test]
@@ -613,7 +635,7 @@ mod tests {
         Connection::open(&newer)
             .unwrap()
             .execute(
-                "INSERT INTO schema_migrations VALUES (2,'future','x',1)",
+                "INSERT INTO schema_migrations VALUES (3,'future','x',1)",
                 [],
             )
             .unwrap();
@@ -695,7 +717,7 @@ mod tests {
         let before_restore = snapshot_of(&db);
 
         let info = db.restore_from(&backup, NOW).unwrap();
-        assert_eq!(info.schema_version, 1);
+        assert_eq!(info.schema_version, 2);
         assert!(info.migrated_versions.is_empty());
         assert_eq!(
             snapshot_of(&db),
@@ -823,9 +845,9 @@ mod tests {
     #[test]
     fn restoring_an_older_backup_upgrades_it() {
         let d = TempDir::new();
-        let (_t1, old) = fresh();
+        let (_t1, old) = fresh_v1();
         fill(&old, "old-app");
-        let backup = good_backup(&old, &d); // made by "version 1" of the app
+        let backup = good_v1_backup(&old, &d); // made by "version 1" of the app
 
         // The running app is "version 2".
         let t2 = TempDir::new();
@@ -852,16 +874,12 @@ mod tests {
     fn a_backup_from_a_newer_app_is_refused() {
         let d = TempDir::new();
         let t_new = TempDir::new();
-        let (new_db, _) = Database::open_with(
-            &t_new.path().join(DB_FILE_NAME),
-            &[MIGRATIONS[0], v2()],
-            NOW,
-        )
-        .unwrap();
+        let future = [MIGRATIONS[0], MIGRATIONS[1], v3()];
+        let (new_db, _) =
+            Database::open_with(&t_new.path().join(DB_FILE_NAME), &future, NOW).unwrap();
+
         let backup = d.path().join("new.db");
-        new_db
-            .backup_to_with(&backup, false, &[MIGRATIONS[0], v2()])
-            .unwrap();
+        new_db.backup_to_with(&backup, false, &future).unwrap();
 
         let (_t, db) = fresh();
         fill(&db, "mine");
@@ -877,9 +895,9 @@ mod tests {
     #[test]
     fn a_restore_that_fails_midway_puts_the_old_data_back() {
         let d = TempDir::new();
-        let (_t1, source) = fresh();
+        let (_t1, source) = fresh_v1();
         fill(&source, "from-backup");
-        let backup = good_backup(&source, &d);
+        let backup = good_v1_backup(&source, &d);
 
         let t2 = TempDir::new();
         let (db, _) = Database::open(&t2.path().join(DB_FILE_NAME), NOW).unwrap();
@@ -900,7 +918,7 @@ mod tests {
             "{err}"
         );
         assert_eq!(snapshot_of(&db), before, "live data is exactly as before");
-        assert_eq!(db.schema_version().unwrap(), 1);
+        assert_eq!(db.schema_version().unwrap(), 2);
         assert_eq!(db.journal_mode().unwrap(), "wal");
         // Still writable.
         db.with(|c| settings::set(c, settings::RETENTION_DAYS, "11", 5).map(|_| ()))

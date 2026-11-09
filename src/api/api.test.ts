@@ -94,16 +94,21 @@ describe("roblox service", () => {
   });
 
   it("detection takes no input, so the page cannot choose a path or command", () => {
-    expect(api.detectRoblox.length).toBe(0);
-    expect(api.getInstallSelection.length).toBe(0);
-    // The whole Roblox surface: nothing here takes a path, a command or a program to run.
-    expect(Object.keys(api).filter((k) => /roblox|install|launch/i.test(k))).toEqual([
-  "detectRoblox",
-  "getInstallSelection",
-  "setPreferredInstall",
-  "getRunningRobloxClients",
-]);
-  });
+  expect(api.detectRoblox.length).toBe(0);
+  expect(api.getInstallSelection.length).toBe(0);
+
+  // No arbitrary executable path, shell command or program can be supplied.
+  // Place ID launching is the only supported launch operation.
+  expect(api.launchRobloxPlace.length).toBe(1);
+
+  expect(Object.keys(api).filter((k) => /roblox|install|launch/i.test(k))).toEqual([
+    "detectRoblox",
+    "getInstallSelection",
+    "setPreferredInstall",
+    "getRunningRobloxClients",
+    "launchRobloxPlace",
+  ]);
+});
 
   it("getInstallSelection calls get_install_selection with no arguments", async () => {
     const answer = selection({ status: "notDetected", installs: [], findings: [] });

@@ -1,7 +1,10 @@
-//! Read-only discovery of running Roblox Player processes.
-//!
-//! A matching process is evidence that RobloxPlayerBeta.exe exists in the process
-//! snapshot. It does not prove that the process is responsive, logged in, or in a game.
+// Read-only discovery of running Roblox Player processes.
+//
+// A matching process is evidence that RobloxPlayerBeta.exe exists in the process
+// snapshot. It does not prove that the process is responsive, logged in, or in a game.
+//
+// Process creation time is queried with PROCESS_QUERY_LIMITED_INFORMATION.
+// If that query fails, the process remains visible but cannot be session-tracked.
 
 use serde::Serialize;
 use ts_rs::TS;
@@ -10,9 +13,9 @@ use ts_rs::TS;
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub enum ProcessScanStatus {
-    #[allow(dead_code)] // Constructed only by the Windows implementation.
+    #[allow(dead_code)]
     Available,
-    #[allow(dead_code)] // Constructed by the non-Windows implementation.
+    #[allow(dead_code)]
     Unsupported,
 }
 
@@ -22,6 +25,14 @@ pub enum ProcessScanStatus {
 pub struct RunningRobloxClient {
     pub process_id: u32,
     pub executable_name: String,
+
+    /// Original Windows FILETIME: 100-nanosecond ticks since 1601 UTC.
+    /// None means Windows did not allow the creation-time query.
+    pub process_creation_time: Option<i64>,
+
+    /// Process creation time as UTC milliseconds since 1970.
+    /// None means Windows did not allow the creation-time query.
+    pub process_started_at: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
@@ -41,6 +52,15 @@ fn is_roblox_player_executable(name: &str) -> bool {
 }
 
 #[cfg(any(windows, test))]
+fn filetime_to_unix_ms(filetime_ticks: u64) -> Option<i64> {
+    const WINDOWS_TO_UNIX_EPOCH_TICKS: u64 = 116_444_736_000_000_000;
+    const TICKS_PER_MILLISECOND: u64 = 10_000;
+
+    let unix_ticks = filetime_ticks.checked_sub(WINDOWS_TO_UNIX_EPOCH_TICKS)?;
+    i64::try_from(unix_ticks / TICKS_PER_MILLISECOND).ok()
+}
+
+#[cfg(any(windows, test))]
 fn collect_matching_clients(
     entries: impl IntoIterator<Item = (u32, String)>,
 ) -> Vec<RunningRobloxClient> {
@@ -50,12 +70,59 @@ fn collect_matching_clients(
             is_roblox_player_executable(&executable_name).then_some(RunningRobloxClient {
                 process_id,
                 executable_name,
+                process_creation_time: None,
+                process_started_at: None,
             })
         })
         .collect();
 
     clients.sort_by_key(|client| client.process_id);
     clients
+}
+
+#[cfg(windows)]
+fn query_process_creation_time(process_id: u32) -> Option<(i64, i64)> {
+    use windows::Win32::Foundation::{CloseHandle, FILETIME, HANDLE};
+    use windows::Win32::System::Threading::{
+        GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+    };
+
+    struct ProcessHandle(HANDLE);
+
+    impl Drop for ProcessHandle {
+        fn drop(&mut self) {
+            let _ = unsafe { CloseHandle(self.0) };
+        }
+    }
+
+    let handle =
+        unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, process_id) }.ok()?;
+
+    let handle = ProcessHandle(handle);
+
+    let mut creation_time = FILETIME::default();
+    let mut exit_time = FILETIME::default();
+    let mut kernel_time = FILETIME::default();
+    let mut user_time = FILETIME::default();
+
+    unsafe {
+        GetProcessTimes(
+            handle.0,
+            &mut creation_time,
+            &mut exit_time,
+            &mut kernel_time,
+            &mut user_time,
+        )
+    }
+    .ok()?;
+
+    let ticks =
+        (u64::from(creation_time.dwHighDateTime) << 32) | u64::from(creation_time.dwLowDateTime);
+
+    let raw_creation_time = i64::try_from(ticks).ok()?;
+    let started_at = filetime_to_unix_ms(ticks)?;
+
+    Some((raw_creation_time, started_at))
 }
 
 /// Takes one read-only snapshot of the running process list.
@@ -71,7 +138,6 @@ pub fn detect() -> Result<RunningRobloxClients, String> {
 
     impl Drop for SnapshotHandle {
         fn drop(&mut self) {
-            // Always release the snapshot, including when enumeration returns an error.
             let _ = unsafe { CloseHandle(self.0) };
         }
     }
@@ -107,7 +173,6 @@ pub fn detect() -> Result<RunningRobloxClients, String> {
         match unsafe { Process32NextW(snapshot.0, &mut entry) } {
             Ok(()) => {}
             Err(error) if error.code().0 == 0x8007_0012_u32 as i32 => {
-                // HRESULT_FROM_WIN32(ERROR_NO_MORE_FILES): normal end of snapshot.
                 break;
             }
             Err(error) => {
@@ -116,9 +181,20 @@ pub fn detect() -> Result<RunningRobloxClients, String> {
         }
     }
 
+    let mut clients = collect_matching_clients(entries);
+
+    // Query creation time only for matching Roblox Player processes.
+    // A per-process access failure does not invalidate the entire snapshot.
+    for client in &mut clients {
+        if let Some((creation_time, started_at)) = query_process_creation_time(client.process_id) {
+            client.process_creation_time = Some(creation_time);
+            client.process_started_at = Some(started_at);
+        }
+    }
+
     Ok(RunningRobloxClients {
         status: ProcessScanStatus::Available,
-        clients: collect_matching_clients(entries),
+        clients,
     })
 }
 
@@ -162,10 +238,14 @@ mod tests {
                 RunningRobloxClient {
                     process_id: 200,
                     executable_name: "RobloxPlayerBeta.exe".into(),
+                    process_creation_time: None,
+                    process_started_at: None,
                 },
                 RunningRobloxClient {
                     process_id: 400,
                     executable_name: "robloxplayerbeta.EXE".into(),
+                    process_creation_time: None,
+                    process_started_at: None,
                 },
             ]
         );
@@ -196,6 +276,20 @@ mod tests {
         ]);
 
         assert!(clients.is_empty());
+    }
+
+    #[test]
+    fn converts_windows_filetime_to_unix_milliseconds() {
+        const WINDOWS_TO_UNIX_EPOCH_TICKS: u64 = 116_444_736_000_000_000;
+
+        assert_eq!(filetime_to_unix_ms(WINDOWS_TO_UNIX_EPOCH_TICKS), Some(0));
+
+        assert_eq!(
+            filetime_to_unix_ms(WINDOWS_TO_UNIX_EPOCH_TICKS + 10_000),
+            Some(1)
+        );
+
+        assert_eq!(filetime_to_unix_ms(0), None);
     }
 
     #[cfg(not(windows))]

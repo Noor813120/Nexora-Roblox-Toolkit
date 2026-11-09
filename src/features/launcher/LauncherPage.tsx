@@ -1,7 +1,11 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { RefreshCw, Rocket } from "lucide-react";
-import { api, type RunningRobloxClients } from "../../api";
+import {
+  api,
+  type RobloxLaunchResult,
+  type RunningRobloxClients,
+} from "../../api";
 import { PageLayout } from "../../components/layout/PageLayout";
 import { Button } from "../../components/ui/Button";
 import { Card } from "../../components/ui/Card";
@@ -14,10 +18,59 @@ type ClientState =
   | { status: "ready"; data: RunningRobloxClients }
   | { status: "error" };
 
+type LaunchState =
+  | { status: "idle" }
+  | { status: "loading" }
+  | { status: "result"; data: RobloxLaunchResult }
+  | { status: "error" };
+
+function isValidPlaceId(value: string): boolean {
+  return (
+    /^[0-9]{1,20}$/.test(value) &&
+    /[1-9]/.test(value)
+  );
+}
+
+function getLaunchStatusLabel(status: RobloxLaunchResult["status"]): string {
+  switch (status) {
+    case "accepted":
+      return "Request accepted";
+    case "notDetected":
+      return "Roblox not detected";
+    case "inconclusive":
+      return "Installation uncertain";
+    case "unsupported":
+      return "Unsupported platform";
+    case "failed":
+      return "Launch request failed";
+  }
+}
+
+function getLaunchStatusTone(
+  status: RobloxLaunchResult["status"],
+): "ok" | "warn" | "danger" | "neutral" {
+  switch (status) {
+    case "accepted":
+      return "ok";
+    case "notDetected":
+    case "inconclusive":
+    case "unsupported":
+      return "warn";
+    case "failed":
+      return "danger";
+  }
+}
+
 export function LauncherPage() {
   const [clientState, setClientState] = useState<ClientState>({
     status: "loading",
   });
+
+  const [placeId, setPlaceId] = useState("");
+  const [launchState, setLaunchState] = useState<LaunchState>({
+    status: "idle",
+  });
+  const [validationError, setValidationError] = useState<string | null>(null);
 
   const refreshClients = useCallback(async () => {
     setClientState({ status: "loading" });
@@ -34,16 +87,143 @@ export function LauncherPage() {
     void refreshClients();
   }, [refreshClients]);
 
+  const handleLaunch = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+
+    if (!isValidPlaceId(placeId)) {
+      setValidationError(
+        "Enter a positive Place ID containing only decimal digits.",
+      );
+      setLaunchState({ status: "idle" });
+      return;
+    }
+
+    setValidationError(null);
+    setLaunchState({ status: "loading" });
+
+    try {
+      const result = await api.launchRobloxPlace(placeId);
+      setLaunchState({ status: "result", data: result });
+    } catch {
+      setLaunchState({ status: "error" });
+    }
+  };
+
   const clients =
     clientState.status === "ready" ? clientState.data.clients : [];
 
   return (
     <PageLayout
       title="Game Launcher"
-      description="Game targets, the launch queue and the Roblox clients that are running."
+      description="Launch Roblox experiences by Place ID and monitor running Roblox clients."
     >
       <div className="space-y-4">
         <RobloxStatusCard />
+
+        <Card title="Launch by Place ID">
+          <form onSubmit={handleLaunch} className="space-y-3">
+            <div>
+              <label
+                htmlFor="roblox-place-id"
+                className="mb-2 block text-sm font-medium text-ink"
+              >
+                Roblox Place ID
+              </label>
+
+              <input
+                id="roblox-place-id"
+                name="placeId"
+                type="text"
+                inputMode="numeric"
+                autoComplete="off"
+                spellCheck={false}
+                maxLength={20}
+                placeholder="Example: 123456789"
+                value={placeId}
+                onChange={(event) => {
+                  setPlaceId(event.target.value);
+                  setValidationError(null);
+                  setLaunchState({ status: "idle" });
+                }}
+                aria-invalid={validationError !== null}
+                aria-describedby="place-id-help place-id-error"
+                className="w-full rounded-md border border-line bg-surface px-3 py-2 text-sm text-ink outline-none focus:border-accent"
+                disabled={launchState.status === "loading"}
+              />
+
+              <p
+                id="place-id-help"
+                className="mt-2 text-xs text-muted"
+              >
+                Enter the numeric Place ID of the Roblox experience you want
+                to open.
+              </p>
+
+              {validationError && (
+                <p
+                  id="place-id-error"
+                  role="alert"
+                  className="mt-2 text-sm text-danger"
+                >
+                  {validationError}
+                </p>
+              )}
+            </div>
+
+            <Button
+              type="submit"
+              variant="primary"
+              disabled={
+                launchState.status === "loading" ||
+                placeId.length === 0
+              }
+            >
+              <Rocket
+                aria-hidden="true"
+                className="h-4 w-4"
+              />
+              {launchState.status === "loading"
+                ? "Sending launch request..."
+                : "Launch Roblox"}
+            </Button>
+          </form>
+
+          {launchState.status === "error" && (
+            <div role="alert" className="mt-4 text-sm text-danger">
+              The launch command could not be completed. Try again.
+            </div>
+          )}
+
+          {launchState.status === "result" && (
+            <div
+              role="status"
+              className="mt-4 rounded-md border border-line p-3"
+            >
+              <div className="flex flex-wrap items-center gap-2">
+                <StatusPill
+                  tone={getLaunchStatusTone(launchState.data.status)}
+                >
+                  {getLaunchStatusLabel(launchState.data.status)}
+                </StatusPill>
+
+                <span className="text-xs text-muted">
+                  Place ID: {launchState.data.placeId}
+                </span>
+              </div>
+
+              <p className="mt-2 text-sm text-ink">
+                {launchState.data.message}
+              </p>
+
+              {launchState.data.status === "accepted" && (
+                <p className="mt-2 text-xs text-muted">
+                  Keep Nexora open if you want to continue monitoring Roblox
+                  processes. Game entry is not verified by this request.
+                </p>
+              )}
+            </div>
+          )}
+        </Card>
 
         <Card
           title="Running Roblox clients"
@@ -104,7 +284,8 @@ export function LauncherPage() {
               <div className="space-y-3">
                 <div className="flex flex-wrap items-center gap-2">
                   <StatusPill tone="ok">
-                    {clients.length} {clients.length === 1 ? "client" : "clients"} detected
+                    {clients.length}{" "}
+                    {clients.length === 1 ? "client" : "clients"} detected
                   </StatusPill>
                   <span className="text-xs text-muted">
                     Latest process snapshot

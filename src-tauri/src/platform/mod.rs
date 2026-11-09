@@ -4,6 +4,7 @@
 //! testable on any machine. Process discovery and Windows-specific tests arrive in Phase 4.
 
 pub mod roblox;
+pub mod roblox_launch;
 
 /// Operating system name, e.g. `"windows"`.
 pub fn os() -> &'static str {

@@ -257,10 +257,10 @@ mod tests {
         let nested = t.path().join("a").join("b").join(DB_FILE_NAME);
         let (db, report) = Database::open(&nested, 1).unwrap();
         assert!(nested.exists());
-        assert_eq!(report.migrated, vec![1]);
-        assert_eq!(report.schema_version, 1);
+        assert_eq!(report.migrated, vec![1, 2]);
+        assert_eq!(report.schema_version, 2);
         assert!(report.recovered_from.is_none());
-        assert_eq!(db.schema_version().unwrap(), 1);
+        assert_eq!(db.schema_version().unwrap(), 2);
     }
 
     #[test]
@@ -348,8 +348,8 @@ mod tests {
             fs::read(&moved).unwrap(),
             b"this is definitely not a sqlite database, just some text"
         );
-        assert_eq!(report.migrated, vec![1]);
-        assert_eq!(db.schema_version().unwrap(), 1);
+        assert_eq!(report.migrated, vec![1, 2]);
+        assert_eq!(db.schema_version().unwrap(), 2);
     }
 
     #[test]
@@ -417,7 +417,7 @@ mod tests {
             let (db, _) = Database::open(&path, 1).unwrap();
             db.with(|c| {
                 c.execute(
-                    "INSERT INTO schema_migrations VALUES (2, 'future', 'abc', 1)",
+                    "INSERT INTO schema_migrations VALUES (3, 'future', 'abc', 1)",
                     [],
                 )?;
                 Ok(())
@@ -429,8 +429,8 @@ mod tests {
             matches!(
                 err,
                 StorageError::SchemaTooNew {
-                    found: 2,
-                    supported: 1
+                    found: 3,
+                    supported: 2
                 }
             ),
             "{err}"

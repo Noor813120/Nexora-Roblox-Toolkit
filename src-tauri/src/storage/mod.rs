@@ -11,6 +11,7 @@ pub mod database;
 pub mod errors;
 pub mod migrations;
 pub mod profiles;
+pub mod roblox_sessions;
 pub mod settings;
 pub mod validation;
 

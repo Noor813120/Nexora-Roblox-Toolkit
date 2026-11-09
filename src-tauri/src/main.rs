@@ -18,6 +18,52 @@ mod storage;
 
 use tauri::Manager;
 
+/// Reconciles persisted Roblox sessions against one complete startup process snapshot.
+///
+/// A failed or unsupported scan must never mark existing sessions as interrupted.
+fn reconcile_sessions_on_startup(db: &storage::Database) {
+    let snapshot = match launcher::process::detect() {
+        Ok(snapshot) => snapshot,
+        Err(error) => {
+            eprintln!(
+                "[sessions] startup process scan failed; existing sessions were left unchanged: {error}"
+            );
+            return;
+        }
+    };
+
+    if snapshot.status != launcher::process::ProcessScanStatus::Available {
+        return;
+    }
+
+    let mut processes = Vec::new();
+    let mut unavailable_process_ids = Vec::new();
+
+    for client in &snapshot.clients {
+        match (client.process_creation_time, client.process_started_at) {
+            (Some(process_creation_time), Some(process_started_at)) => {
+                processes.push(storage::roblox_sessions::SessionProcess {
+                    process_id: client.process_id,
+                    process_creation_time,
+                    process_started_at,
+                });
+            }
+            _ => {
+                // Keep existing sessions for this PID from being incorrectly interrupted.
+                unavailable_process_ids.push(client.process_id);
+            }
+        }
+    }
+
+    let now = storage::clock::now_ms();
+
+    if let Err(error) = db.with(|conn| {
+        storage::roblox_sessions::reconcile_startup(conn, &processes, &unavailable_process_ids, now)
+    }) {
+        eprintln!("[sessions] startup reconciliation failed: {error}");
+    }
+}
+
 fn main() {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -30,6 +76,13 @@ fn main() {
                     commands::database::unavailable_state(message)
                 }
             };
+
+            // Reconcile only when the database is available. This completes before the
+            // application state is exposed to frontend commands.
+            if let Some(db) = state.database() {
+                reconcile_sessions_on_startup(db);
+            }
+
             app.manage(state);
             Ok(())
         })
@@ -58,6 +111,9 @@ fn main() {
             commands::roblox::get_install_selection,
             commands::roblox::set_preferred_install,
             commands::launcher::get_running_roblox_clients,
+            commands::roblox_launch::launch_roblox_place,
+            commands::roblox_sessions::list_roblox_sessions,
+            commands::roblox_sessions::clear_roblox_session_history,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Nexora");

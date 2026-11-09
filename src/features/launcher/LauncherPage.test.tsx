@@ -42,9 +42,7 @@ describe("LauncherPage", () => {
       }),
     ).toBeInTheDocument();
 
-    expect(
-      await screen.findByText("Not detected"),
-    ).toBeInTheDocument();
+    expect(await screen.findByText("Not detected")).toBeInTheDocument();
 
     expect(
       await screen.findByText("No matching processes"),
@@ -201,5 +199,100 @@ describe("LauncherPage", () => {
     expect(
       commands.some((command) => /activity|log|setting|profile/i.test(command)),
     ).toBe(false);
+  });
+
+  it("launches a valid Place ID and displays the backend result", async () => {
+    const invoke = mockTauri(
+      backend({
+        get_running_roblox_clients: () => NO_CLIENTS,
+        launch_roblox_place: () => ({
+          status: "accepted",
+          placeId: "123456789",
+          message:
+            "Windows accepted the Roblox launch request. Game entry has not been verified.",
+        }),
+      }),
+    );
+
+    render(<LauncherPage />);
+
+    const input = screen.getByRole("textbox", {
+      name: "Roblox Place ID",
+    });
+
+    fireEvent.change(input, {
+      target: { value: "123456789" },
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Launch Roblox" }));
+
+    expect(
+      await screen.findByText("Request accepted"),
+    ).toBeInTheDocument();
+
+    expect(
+      screen.getByText(/Game entry has not been verified/i),
+    ).toBeInTheDocument();
+
+    const launchCall = invoke.mock.calls.find(
+      ([command]) => command === "launch_roblox_place",
+    );
+
+    expect(launchCall?.[1]).toEqual({
+      placeId: "123456789",
+    });
+  });
+
+  it("rejects invalid Place IDs without calling the backend", async () => {
+    const invoke = mockTauri(
+      backend({
+        get_running_roblox_clients: () => NO_CLIENTS,
+      }),
+    );
+
+    render(<LauncherPage />);
+
+    fireEvent.change(
+      screen.getByRole("textbox", { name: "Roblox Place ID" }),
+      { target: { value: "abc123" } },
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Launch Roblox" }));
+
+    expect(
+      await screen.findByRole("alert"),
+    ).toHaveTextContent("Enter a positive Place ID");
+
+    expect(
+      invoke.mock.calls.some(
+        ([command]) => command === "launch_roblox_place",
+      ),
+    ).toBe(false);
+  });
+
+  it("displays a not-detected result returned by the backend", async () => {
+    mockTauri(
+      backend({
+        get_running_roblox_clients: () => NO_CLIENTS,
+        launch_roblox_place: () => ({
+          status: "notDetected",
+          placeId: "123456789",
+          message: "No supported Roblox installation was detected.",
+        }),
+      }),
+    );
+
+    render(<LauncherPage />);
+
+    fireEvent.change(
+      screen.getByRole("textbox", { name: "Roblox Place ID" }),
+      { target: { value: "123456789" } },
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Launch Roblox" }));
+
+    expect(
+      await screen.findByText("Roblox not detected"),
+    ).toBeInTheDocument();
   });
 });

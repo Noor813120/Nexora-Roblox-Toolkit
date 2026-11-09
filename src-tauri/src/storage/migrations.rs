@@ -27,11 +27,18 @@ pub struct Migration {
 
 /// Every migration this build knows, oldest first. Add new ones at the end; never edit or reorder
 /// an existing entry once it has shipped.
-pub const MIGRATIONS: &[Migration] = &[Migration {
-    version: 1,
-    name: "initial",
-    sql: include_str!("migrations/001_initial.sql"),
-}];
+pub const MIGRATIONS: &[Migration] = &[
+    Migration {
+        version: 1,
+        name: "initial",
+        sql: include_str!("migrations/001_initial.sql"),
+    },
+    Migration {
+        version: 2,
+        name: "roblox_sessions",
+        sql: include_str!("migrations/002_roblox_sessions.sql"),
+    },
+];
 
 /// What is applied and what is waiting.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -322,26 +329,36 @@ mod tests {
     fn real_schema_creates_the_expected_tables_and_indexes() {
         let mut c = mem();
         migrate(&mut c, MIGRATIONS, 1).unwrap();
+
         let names = |kind: &str| -> Vec<String> {
             let mut s = c
-                .prepare("SELECT name FROM sqlite_master WHERE type = ?1 AND name NOT LIKE 'sqlite_%' ORDER BY name")
+                .prepare(
+                    "SELECT name FROM sqlite_master
+                     WHERE type = ?1 AND name NOT LIKE 'sqlite_%'
+                     ORDER BY name",
+                )
                 .unwrap();
+
             s.query_map([kind], |r| r.get(0))
                 .unwrap()
                 .collect::<std::result::Result<_, _>>()
                 .unwrap()
         };
+
         assert_eq!(
             names("table"),
             [
                 "activity_logs",
                 "automation_profiles",
                 "profiles",
+                "roblox_sessions",
                 "schema_migrations",
                 "settings"
             ]
         );
+
         let idx = names("index");
+
         for expected in [
             "idx_activity_logs_created_at",
             "idx_activity_logs_event_type",
@@ -349,6 +366,9 @@ mod tests {
             "idx_profiles_name",
             "idx_profiles_single_default",
             "idx_automation_profiles_name",
+            "idx_roblox_sessions_process_identity",
+            "idx_roblox_sessions_detected_at",
+            "idx_roblox_sessions_status",
         ] {
             assert!(idx.iter().any(|n| n == expected), "missing {expected}");
         }
