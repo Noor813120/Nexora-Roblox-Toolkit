@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
-import { RefreshCw } from "lucide-react";
+import { RefreshCw, Trash2 } from "lucide-react";
 import { api, type RobloxSession } from "../../api";
 import { Button } from "../../components/ui/Button";
 import { Card } from "../../components/ui/Card";
 import { StatusPill } from "../../components/ui/StatusPill";
+import { useAction } from "../../hooks/useAction";
 import { formatDateTime, formatDuration } from "../../lib/format";
 
 const PAGE_SIZE = 50;
@@ -24,6 +25,9 @@ const LABEL = { running: "Running", ended: "Ended", interrupted: "Interrupted" }
 export function SessionHistoryCard({ refreshKey = 0 }: { refreshKey?: number }) {
   const [state, setState] = useState<State>({ status: "loading" });
   const [loadingMore, setLoadingMore] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const [removed, setRemoved] = useState<number | null>(null);
+  const clear = useAction(api.clearRobloxSessionHistory);
 
   const load = useCallback(async (silent = false) => {
     if (!silent) setState({ status: "loading" });
@@ -52,6 +56,15 @@ export function SessionHistoryCard({ refreshKey = 0 }: { refreshKey?: number }) 
   useEffect(() => {
     void load(refreshKey > 0);
   }, [load, refreshKey]);
+
+  const confirmClear = async () => {
+    const result = await clear.run();
+    if (result !== undefined) {
+      setRemoved(result.deletedCount);
+      setConfirming(false);
+      await load();
+    }
+  };
 
   const loadMore = async () => {
     if (state.status !== "ready" || state.next === null) return;
@@ -137,6 +150,50 @@ export function SessionHistoryCard({ refreshKey = 0 }: { refreshKey?: number }) 
             </div>
           )}
         </>
+      )}
+
+      {state.status === "ready" && state.items.length > 0 && (
+        <div className="mt-3 border-t border-line pt-3">
+          {!confirming ? (
+            <Button
+              onClick={() => {
+                setRemoved(null);
+                clear.reset();
+                setConfirming(true);
+              }}
+            >
+              <Trash2 aria-hidden="true" className="h-4 w-4" />
+              Clear history
+            </Button>
+          ) : (
+            <div role="group" aria-label="Confirm clearing session history" className="space-y-2">
+              <p className="text-sm text-ink">
+                Delete all session history records? This cannot be undone. Activity Logs are kept and
+                running Roblox clients are not affected. A client that is still running will be
+                recorded again as a new session on the next scan.
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <Button variant="primary" onClick={confirmClear} disabled={clear.pending}>
+                  Delete session history
+                </Button>
+                <Button onClick={() => setConfirming(false)} disabled={clear.pending}>
+                  Cancel
+                </Button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {removed !== null && (
+        <p role="status" className="mt-2 text-sm text-muted">
+          Removed {removed} {removed === 1 ? "session record" : "session records"}.
+        </p>
+      )}
+      {clear.state.status === "error" && (
+        <p role="alert" className="mt-2 text-sm text-danger">
+          {clear.state.message}
+        </p>
       )}
 
       <p className="mt-4 border-t border-line pt-3 text-xs text-muted">

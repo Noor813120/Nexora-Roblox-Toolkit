@@ -71,3 +71,47 @@ describe("SessionHistoryCard", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Could not load session history");
   });
 });
+
+describe("SessionHistoryCard clear history", () => {
+  const withRows = () => ({ items: [session(1)], nextBeforeId: null });
+
+  it("requires confirmation and cancel deletes nothing", async () => {
+    const invoke = mockTauri({ list_roblox_sessions: withRows });
+    render(<SessionHistoryCard />);
+    fireEvent.click(await screen.findByRole("button", { name: "Clear history" }));
+    expect(screen.getByText(/Activity Logs are kept/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(invoke.mock.calls.some(([c]) => c === "clear_roblox_session_history")).toBe(false);
+    expect(screen.getByRole("button", { name: "Clear history" })).toBeInTheDocument();
+  });
+
+  it("clears after confirmation, reloads, and reports the count", async () => {
+    let cleared = false;
+    mockTauri({
+      list_roblox_sessions: () => (cleared ? { items: [], nextBeforeId: null } : withRows()),
+      clear_roblox_session_history: () => {
+        cleared = true;
+        return { deletedCount: 1 };
+      },
+    });
+    render(<SessionHistoryCard />);
+    fireEvent.click(await screen.findByRole("button", { name: "Clear history" }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete session history" }));
+    expect(await screen.findByText("No sessions recorded")).toBeInTheDocument();
+    expect(screen.getByText("Removed 1 session record.")).toBeInTheDocument();
+  });
+
+  it("shows an error and keeps the list when clearing fails", async () => {
+    mockTauri({
+      list_roblox_sessions: withRows,
+      clear_roblox_session_history: () => {
+        throw { code: "internal", message: "Something went wrong." };
+      },
+    });
+    render(<SessionHistoryCard />);
+    fireEvent.click(await screen.findByRole("button", { name: "Clear history" }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete session history" }));
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(screen.getByText("Process ID: 1001")).toBeInTheDocument();
+  });
+});
