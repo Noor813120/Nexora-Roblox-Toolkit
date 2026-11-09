@@ -240,6 +240,7 @@ export function backend(overrides: Record<string, Handler> = {}): Record<string,
     list_activity_logs: () => ({ items: [], nextBeforeId: null }),
     detect_roblox: () => ROBLOX_NOT_DETECTED,
     get_install_selection: () => selection(ROBLOX_NOT_DETECTED),
+    list_roblox_sessions: () => ({ items: [], nextBeforeId: null }),
     ...overrides,
   };
 }

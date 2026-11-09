@@ -17,8 +17,18 @@ import type { RobloxInstall } from "./bindings/RobloxInstall";
 import type { RobloxLaunchResult } from "./bindings/RobloxLaunchResult";
 import type { RunningRobloxClient } from "./bindings/RunningRobloxClient";
 import type { RunningRobloxClients } from "./bindings/RunningRobloxClients";
+import type { ClearSessionHistoryResult } from "./bindings/ClearSessionHistoryResult";
+import type { RobloxSession } from "./bindings/RobloxSession";
+import type { SessionPage } from "./bindings/SessionPage";
+import type { SessionQuery } from "./bindings/SessionQuery";
+import type { SessionStatus } from "./bindings/SessionStatus";
 
 export type {
+  ClearSessionHistoryResult,
+  RobloxSession,
+  SessionPage,
+  SessionQuery,
+  SessionStatus,
   DetectionSource,
   DetectionStatus,
   Finding,
@@ -61,4 +71,11 @@ export const robloxApi = {
 
   launchRobloxPlace: (placeId: string) =>
     invoke<RobloxLaunchResult>("launch_roblox_place", { placeId }),
+
+  listRobloxSessions: (query: SessionQuery) =>
+    invoke<SessionPage>("list_roblox_sessions", { query }),
+
+  /** Deletes session history rows only; never touches processes or activity logs. */
+  clearRobloxSessionHistory: () =>
+    invoke<ClearSessionHistoryResult>("clear_roblox_session_history"),
 };

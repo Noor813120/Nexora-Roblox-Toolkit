@@ -107,6 +107,8 @@ describe("roblox service", () => {
     "setPreferredInstall",
     "getRunningRobloxClients",
     "launchRobloxPlace",
+    "listRobloxSessions",
+    "clearRobloxSessionHistory",
   ]);
 });
 

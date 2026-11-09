@@ -1,6 +1,6 @@
 
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
 import {
   backend,
   mockTauri,
@@ -140,7 +140,7 @@ describe("LauncherPage", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("refreshes only when the user presses Refresh", async () => {
+  it("refreshes immediately when the user presses Refresh", async () => {
     let calls = 0;
 
     const invoke = mockTauri(
@@ -294,5 +294,38 @@ describe("LauncherPage", () => {
     expect(
       await screen.findByText("Roblox not detected"),
     ).toBeInTheDocument();
+  });
+});
+
+describe("LauncherPage polling", () => {
+  it("rescans every 5 seconds while open and stops after unmount", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const invoke = mockTauri(
+        backend({ get_running_roblox_clients: () => NO_CLIENTS }),
+      );
+      const scans = () =>
+        invoke.mock.calls.filter(([c]) => c === "get_running_roblox_clients").length;
+      const lists = () =>
+        invoke.mock.calls.filter(([c]) => c === "list_roblox_sessions").length;
+
+      const { unmount } = render(<LauncherPage />);
+      await screen.findByText("No matching processes");
+      expect(scans()).toBe(1);
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5000);
+      });
+      expect(scans()).toBe(2);
+      expect(lists()).toBeGreaterThanOrEqual(2); // history refreshed after the scan
+
+      unmount();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(20_000);
+      });
+      expect(scans()).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

@@ -86,3 +86,45 @@ describe("Roblox Place ID launch API", () => {
     await expect(api.launchRobloxPlace("123456789")).rejects.toEqual(error);
   });
 });
+
+describe("Roblox session history API", () => {
+  it("sends the query to list_roblox_sessions", async () => {
+    const page = { items: [], nextBeforeId: null };
+    const query = { limit: 50, beforeId: null };
+
+    const invoke = mockTauri({
+      list_roblox_sessions: (args) => {
+        expect(args).toEqual({ query });
+        return page;
+      },
+    });
+
+    await expect(api.listRobloxSessions(query)).resolves.toEqual(page);
+    expect(invoke).toHaveBeenCalledTimes(1);
+  });
+
+  it("calls clear_roblox_session_history without arguments", async () => {
+    const invoke = mockTauri({
+      clear_roblox_session_history: () => ({ deletedCount: 3 }),
+    });
+
+    await expect(api.clearRobloxSessionHistory()).resolves.toEqual({
+      deletedCount: 3,
+    });
+    expect(invoke.mock.calls[0]?.[0]).toBe("clear_roblox_session_history");
+    expect(api.clearRobloxSessionHistory.length).toBe(0);
+  });
+
+  it("passes backend errors through unchanged", async () => {
+    const error = { code: "unavailable", message: "Database unavailable." };
+    mockTauri({
+      list_roblox_sessions: () => {
+        throw error;
+      },
+    });
+
+    await expect(
+      api.listRobloxSessions({ limit: null, beforeId: null }),
+    ).rejects.toEqual(error);
+  });
+});

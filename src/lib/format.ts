@@ -32,3 +32,15 @@ export function formatDateTime(timestampMs: number): string {
   if (!Number.isFinite(timestampMs)) return "—";
   return new Date(timestampMs).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "medium", hour12: false });
 }
+
+/** A span such as `2h 5m`, `3m 12s` or `8s`. Returns an em dash for a negative or non-finite span. */
+export function formatDuration(ms: number): string {
+  if (!Number.isFinite(ms) || ms < 0) return "—";
+  const total = Math.floor(ms / 1000);
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
+  if (h > 0) return `${h}h ${m}m`;
+  if (m > 0) return `${m}m ${s}s`;
+  return `${s}s`;
+}

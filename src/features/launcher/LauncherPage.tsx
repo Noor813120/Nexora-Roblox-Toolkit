@@ -12,6 +12,9 @@ import { Card } from "../../components/ui/Card";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { StatusPill } from "../../components/ui/StatusPill";
 import { RobloxStatusCard } from "./RobloxStatusCard";
+import { SessionHistoryCard } from "./SessionHistoryCard";
+
+const POLL_MS = 5000;
 
 type ClientState =
   | { status: "loading" }
@@ -72,19 +75,38 @@ export function LauncherPage() {
   });
   const [validationError, setValidationError] = useState<string | null>(null);
 
-  const refreshClients = useCallback(async () => {
-    setClientState({ status: "loading" });
+  // Bumped after each successful scan; the scan also reconciles stored sessions in the backend.
+  const [historyTick, setHistoryTick] = useState(0);
+
+  const refreshClients = useCallback(async (silent = false) => {
+    if (!silent) setClientState({ status: "loading" });
 
     try {
       const data = await api.getRunningRobloxClients();
       setClientState({ status: "ready", data });
+      setHistoryTick((tick) => tick + 1);
     } catch {
       setClientState({ status: "error" });
     }
   }, []);
 
+  // Scan once on open, then every POLL_MS while this page is mounted. Each scan starts only after
+  // the previous one finished, so scans never overlap. Unmounting stops polling; it never ends a
+  // session (the backend only ends sessions it observes ending).
   useEffect(() => {
-    void refreshClients();
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    const loop = async (silent: boolean) => {
+      await refreshClients(silent);
+      if (!cancelled) timer = setTimeout(() => void loop(true), POLL_MS);
+    };
+    void loop(false);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
   }, [refreshClients]);
 
   const handleLaunch = async (event: React.FormEvent<HTMLFormElement>) => {
@@ -229,7 +251,7 @@ export function LauncherPage() {
           title="Running Roblox clients"
           actions={
             <Button
-              onClick={refreshClients}
+              onClick={() => void refreshClients()}
               disabled={clientState.status === "loading"}
               aria-label="Refresh running clients"
             >
@@ -319,6 +341,8 @@ export function LauncherPage() {
             activity, or process health.
           </p>
         </Card>
+
+        <SessionHistoryCard refreshKey={historyTick} />
 
         <Card>
           <EmptyState
