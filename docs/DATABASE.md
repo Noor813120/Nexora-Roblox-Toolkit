@@ -76,7 +76,9 @@ Two dependencies were added: `rusqlite` (features `bundled`, `backup`) and `taur
 - Multi-row changes (creating a default profile, trimming the log after an insert) run in one
   transaction and roll back completely on error.
 
-## Schema (version 1)
+## Schema (version 2)
+
+Version 1 created the first five tables listed below; version 2 adds `roblox_sessions` (migration `002_roblox_sessions.sql`).
 
 Timestamps are **UTC milliseconds since 1970** stored as `INTEGER`. They sort and index correctly, take
 8 bytes and have no time-zone or format ambiguity. The UI converts them to local time.
@@ -90,6 +92,8 @@ automation_profiles id PK, name TEXT (unique, ignoring ASCII case), configuratio
 activity_logs       id PK, event_type TEXT, severity TEXT, message TEXT, metadata_json TEXT NULL,
                     created_at
 schema_migrations   version PK, name, checksum, applied_at
+roblox_sessions     id PK, process_id, process_creation_time, process_started_at, detected_at,
+                    last_seen_at, ended_at NULL, status   (version 2)
 ```
 
 Constraints (each is enforced in Rust **and** by the schema, so a bug in Rust cannot store bad data):
@@ -99,7 +103,10 @@ Constraints (each is enforced in Rust **and** by the schema, so a bug in Rust ca
 | `settings` | `key` unique, 1-128 chars; `value` at most 8,192 chars. |
 | `profiles` | `name` trimmed, 1-64 chars, unique ignoring ASCII case; `description` at most 500 chars; `configuration_json` valid JSON **object**, at most 64 KiB; `is_default` is 0 or 1; **at most one default** (a partial unique index). |
 | `automation_profiles` | Same name and JSON rules; `enabled` is 0 or 1. Stores configuration only; nothing runs. |
+| `roblox_sessions` | `process_id` 1-4294967295; `process_creation_time` > 0 (a Windows FILETIME, not a Unix time); unique `(process_id, process_creation_time)`; `status` is `running`, `ended` or `interrupted`; `ended_at` is set only when `ended` (a `running` or `interrupted` row has none). Timestamps are UTC milliseconds. |
 | `activity_logs` | `event_type` 1-64 chars of `a-z 0-9 . _ -`; `severity` one of `debug`, `info`, `warning`, `error`; `message` 1-2,000 chars; `metadata_json` null or a valid JSON object up to 16 KiB. |
+
+Session indexes: the unique process identity, `roblox_sessions(detected_at DESC, id DESC)` and `roblox_sessions(status)`.
 
 Indexes: `activity_logs(created_at)` (clean-up by age), `activity_logs(severity, id)` and
 `activity_logs(event_type, id)` (filtered lists), plus the unique name indexes. Newest-first listing
@@ -136,7 +143,7 @@ On every start:
    that transaction rolls back and the database stays at the last good version; the app starts in the
    "database unavailable" state and explains why.
 
-To add a migration: add `002_name.sql`, append it to `MIGRATIONS`, never touch an earlier entry. The
+To add a migration: add the next numbered file (for example `003_name.sql`), append it to `MIGRATIONS`, never touch an earlier entry. The
 checksum is FNV-1a 64-bit of the SQL text. It catches accidental edits; it is **not** a security
 feature.
 
@@ -205,7 +212,7 @@ The table also holds one setting that is deliberately **not** in the registry ab
   by a newer version (`v` above 1), names a source that cannot be preferred (`microsoftStore` or
   `platform`), or is a valid source saved on a system where it cannot be used. Only the user's
   explicit choice replaces it.
-- No migration was needed; the schema stays at version 1.
+- No migration was needed for this setting.
 - A backup carries it and a restore brings it back byte for byte. Because only a source kind is
   stored, a restored preference is judged against the installations on the computer it lands on: a
   missing source is reported as unavailable and is never silently replaced. (Tested with a second
@@ -243,6 +250,7 @@ accepts SQL, and none accepts a file path.**
 | Automation profiles | `list_automation_profiles`, `create_automation_profile`, `update_automation_profile`, `delete_automation_profile` |
 | Activity | `list_activity_logs`, `create_activity_log`, `clear_old_activity_logs` |
 | Backup | `backup_database`, `restore_database` |
+| Roblox sessions | `list_roblox_sessions`, `clear_roblox_session_history` (the latter deletes session rows only, never Activity Logs) |
 
 Two further commands, `get_install_selection` and `set_preferred_install` (in `commands/roblox.rs`),
 read the preferred installation setting described above, and write it (together with its activity

@@ -39,7 +39,7 @@ Windows APIs   (all cfg(windows) code, only under platform/)
 | `error.rs` | `AppError` serialized as `{ code, message }`; codes `invalid`, `not_found`, `conflict`, `unavailable`, `internal`. | 1, 3 | done, tested, returned by every database command |
 | `platform/` | Thin OS wrappers; the only place for `cfg(windows)`. | 1, 2, 4 | `os`, `arch`, `logical_cores`, `memory_status`, and the read-only Roblox probes (`platform/roblox.rs`) |
 | `storage/` | SQLite: connection, migrations, settings, profiles, automation profiles, activity log, backup and restore. | 3 | done on Linux; see [DATABASE.md](DATABASE.md) |
-| `launcher/` | Process discovery, launching, sessions, queue. | 4 | Milestones 1 and 2. Milestone 1: read-only Roblox installation detection (`launcher/roblox.rs`). It decides what the evidence means and is testable on any OS; `platform/roblox.rs` reads folders, file metadata and one registry value. An install means a non-empty regular file at an expected path; contents are not checked, so it is not proof of genuine Roblox. Anything unreadable or not understood gives "inconclusive", never "not detected"; a version-named link in the Versions folder is never followed and makes the folder listing incomplete. It never runs the registry command, starts a process or uses the network, and the detection result itself is not saved or logged. Microsoft Store installs are reported as not checked. Milestone 2 adds the saved preferred installation (`launcher/preference.rs`; see [Preferred installation](#preferred-installation-phase-4-milestone-2)). Nothing in `launcher/` launches anything yet. |
+| `launcher/` | Process discovery, launching, sessions, queue. | 4 | Milestones 1 and 2, plus process detection, Place ID launch and session history (see [Process detection, launch and session history](#process-detection-launch-and-session-history-phase-4)). Milestone 1: read-only Roblox installation detection (`launcher/roblox.rs`). It decides what the evidence means and is testable on any OS; `platform/roblox.rs` reads folders, file metadata and one registry value. An install means a non-empty regular file at an expected path; contents are not checked, so it is not proof of genuine Roblox. Anything unreadable or not understood gives "inconclusive", never "not detected"; a version-named link in the Versions folder is never followed and makes the folder listing incomplete. It never runs the registry command, starts a process or uses the network, and the detection result itself is not saved or logged. Microsoft Store installs are reported as not checked. Milestone 2 adds the saved preferred installation (`launcher/preference.rs`; see [Preferred installation](#preferred-installation-phase-4-milestone-2)). Installation detection and the preference never launch anything. |
 | `automation/` | Auto-join, recovery state machine, retries, cancellation. | 5 | empty |
 | `scripts/` | Script Hub: import, external execution, Luau editing. | 6 | empty |
 | `monitoring/` | RAM/CPU sampling, adaptive intervals, Resource Guard. | 7 | empty |
@@ -54,6 +54,10 @@ Windows APIs   (all cfg(windows) code, only under platform/)
 | `detect_roblox` | `RobloxDetection { status, installs, findings }` | Read-only. No input and no database state; the result is not saved or logged. |
 | `get_install_selection` | `InstallSelection { detection, preference, availableSources }` | Read-only. One detection, the saved preference compared against it, and the sources that could be chosen right now. `preference` is `null` when preference storage is unavailable or the saved preference cannot be read; this is not the same as "automatic". |
 | `set_preferred_install` | `InstallSelection` | The only command that changes the preference. Argument: a required `choice` (`automatic`, `protocolHandler` or `versionFolder`), never a path. Saves and logs it in one transaction. Answers `conflict` if that source cannot be chosen right now or the system is not Windows; `automatic` is always allowed. |
+| `get_running_roblox_clients` | `RunningRobloxClients { status, clients }` | One read-only process snapshot. Takes no input. When the snapshot is complete and the database is available it also reconciles session history; if the database fails, the snapshot is still returned. An incomplete or unsupported scan never changes history. |
+| `launch_roblox_place` | `RobloxLaunchResult { status, placeId, message }` | Argument: `placeId`, a positive decimal string. Rechecks installation, then asks Windows to open `roblox://placeId=<id>`. Reports acceptance only; game entry is not verified. |
+| `list_roblox_sessions` | `SessionPage { items, nextBeforeId }` | Read-only, newest first. Argument: `query { limit (default 50, 1-200), beforeId }`. Answers `unavailable` without a database. |
+| `clear_roblox_session_history` | `ClearSessionHistoryResult { deletedCount }` | Deletes session rows only. Never touches Activity Logs or Roblox processes. |
 
 None of these takes a path, a program or a credential, and none exposes a handle. The TypeScript
 types are generated from the Rust structs (`npm run bindings`) into `src/api/bindings/`.
@@ -110,6 +114,16 @@ now says; it does not trust the save reply. If the preference cannot be read the
 disabled and is not shown as "automatic". A saved source that is not available stays selected but
 disabled; a stored value this version cannot read or use (invalid, from a newer version, or naming a
 source that cannot be preferred) leaves no option selected, and "Automatic" can replace it.
+
+### Process detection, launch and session history (Phase 4)
+
+- **Process detection** (`launcher/process.rs`) lists processes with the Windows Tool Help snapshot and keeps exact, case-insensitive matches of `RobloxPlayerBeta.exe`. For each match it makes a narrow read-only query (`PROCESS_QUERY_LIMITED_INFORMATION` and `GetProcessTimes`, handle closed on drop) for the creation time. If that query fails the process is still listed, but it cannot be tracked as a session. A snapshot error is reported as an error, never as "no clients". Nothing here proves which account or game a process belongs to.
+- **Launch** (`platform/roblox_launch.rs`) uses `ShellExecuteW` on the `roblox://` URI; a return of 32 or less is an error. Windows chooses the handler, so the preferred installation is not guaranteed to be used. Non-Windows systems answer "unsupported".
+- **Sessions** (`storage/roblox_sessions.rs`, table `roblox_sessions`, migration 002) are identified by `(process_id, process_creation_time)`. The creation time is kept as the original Windows FILETIME (100 ns ticks since 1601) for identity; `process_started_at` is the same moment in Unix milliseconds for display. Rules:
+  - A live scan inserts new processes, updates `last_seen_at` for matches, and marks missing Running sessions Ended with the time of the scan that noticed it. A process ID that is present without a creation time leaves its session alone.
+  - Startup reconciliation runs during app setup, never blocks startup, and changes nothing if detection fails. Exact matches resume; unmatched Running sessions become Interrupted (end time unknown, `ended_at` stays empty). An Interrupted session resumes only if the exact same process identity reappears. Ended sessions never revive.
+  - There is no retention cap. Only the user's confirmed "Clear history" deletes rows.
+- **Frontend**: the Launcher page scans once when it opens, then every 5 seconds while mounted (the next scan starts only after the previous one finishes), and the Session history card reloads after each successful scan. `processCreationTime` is never shown or compared in the browser, because a FILETIME is larger than a JavaScript number can hold exactly.
 
 ## Frontend (`src/`)
 
@@ -225,6 +239,10 @@ every database command answers `unavailable`, and a banner and the Settings page
 
 - The database has been exercised by automated tests on Windows and in the real app on Linux. However, the real app's Windows data-folder location (`%LOCALAPPDATA%`), file renaming over an existing file, and the Windows save dialog's overwrite prompt remain unverified. Real backup and restore through native dialogs have been exercised on Linux only.
 
+- **Session history (Phase 4):**
+  - Automated: 281 Rust tests (1 ignored), 212 frontend tests and strict Clippy pass locally on Windows. GitHub Actions has not yet run on these commits; the Linux strict Clippy build in particular is unverified for the new Windows-only code.
+  - Manually checked on Windows on November 9, 2026 (see [ROADMAP.md](ROADMAP.md)). Process-ID reuse and a failed creation-time lookup are covered by unit tests only.
+  - History shows when Nexora observed a process. It does not identify the account, the game, or whether the client actually joined a game.
 - **Preferred installation (Phase 4, Milestone 2):**
   - Rust and frontend automated tests passed on Windows. GitHub Actions passed on commit `800193f`; run #4 for `9daaf64` initially failed on the Settings preference test, but its rerun passed on both Windows and Ubuntu (189/189 frontend tests on each). The original failure cause remains unknown.
   - Fourteen malformed IPC requests were rejected through Tauri's mock IPC boundary without changing the database. All three valid choices were also tested through the real command, including their persisted results.
