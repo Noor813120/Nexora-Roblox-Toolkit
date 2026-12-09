@@ -5,10 +5,10 @@ export function ScriptsPage() {
   return (
     <PlannedPage
       title="Script Hub"
-      description="Automation scripts, and Luau files for Roblox Studio."
+      description="Organise and edit your script files."
       icon={FileCode}
       emptyTitle="No scripts yet"
-      emptyDescription="You will be able to import and organise automation scripts and Luau development files. Imported scripts never run automatically, and Luau here is for Roblox Studio, not for running inside a game client."
+      emptyDescription="You will be able to import, organise and edit script files. Nexora never runs scripts."
       phase="Planned for Phase 6"
     />
   );

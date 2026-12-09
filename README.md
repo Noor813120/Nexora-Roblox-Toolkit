@@ -59,7 +59,7 @@ A matching checksum verifies file integrity against the published hash; it does 
 - **Launcher:** Launch and manage Roblox clients.
 - **Multi-instance management:** Support multiple Roblox client instances.
 - **Automation:** Provide supported development and workflow automation.
-- **Script management:** Organize Luau scripts for supported development environments.
+- **Script library:** Import, organise and edit script files. Nexora never runs them.
 - **Performance monitoring:** Display available system and application metrics.
 - **Activity logs:** Record application events and operations.
 - **Settings and profiles:** Store preferences and organize configurations.
@@ -90,7 +90,7 @@ The following are not yet implemented as complete features:
 
 - Roblox launcher and client management.
 - Multi-instance management interface.
-- Luau script management and execution.
+- Script library (organise and edit only; no execution).
 - Automation workflows.
 - Account management.
 
@@ -135,7 +135,7 @@ It will not provide:
 - Anti-cheat or security bypasses.
 - Automation designed to defeat Roblox inactivity restrictions.
 
-Any anti-AFK functionality is limited to idle detection and notifications. Luau tooling is intended for Roblox Studio and supported development environments.
+Any anti-AFK functionality is limited to idle detection and notifications. Nexora does not run scripts: the Script Hub only stores and edits files.
 
 ## Data and Privacy
 

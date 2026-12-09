@@ -36,7 +36,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { id: "accounts", path: "/accounts", label: "Accounts", description: "Account profiles and launch settings", icon: Users },
   { id: "launcher", path: "/launcher", label: "Game Launcher", description: "Game targets, queue and running clients", icon: Rocket },
   { id: "automation", path: "/automation", label: "Automation", description: "Auto-join, reconnect and idle alerts", icon: Workflow },
-  { id: "scripts", path: "/scripts", label: "Script Hub", description: "Automation scripts and Luau for Studio", icon: FileCode },
+  { id: "scripts", path: "/scripts", label: "Script Hub", description: "Organise and edit script files", icon: FileCode },
   { id: "performance", path: "/performance", label: "Performance", description: "CPU, memory and resource limits", icon: Gauge },
   { id: "logs", path: "/logs", label: "Activity Logs", description: "What the app and its tasks did", icon: ScrollText },
   { id: "settings", path: "/settings", label: "Settings", description: "Preferences and about", icon: Settings },
